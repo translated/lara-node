@@ -111,6 +111,11 @@ export type ReasoningEffort = "low" | "medium" | "high";
 
 export type TranslateOptions = {
     sourceHint?: string;
+    /**
+     * If true, require support for exact source and target language variants (e.g. en-AU);
+     * otherwise, base language support (e.g. en) is sufficient.
+     */
+    strictLanguages?: boolean;
     adaptTo?: string[];
     instructions?: string[];
     glossaries?: string[];
@@ -217,6 +222,7 @@ export class Translator {
                 source,
                 target,
                 source_hint: options?.sourceHint,
+                strict_languages: options?.strictLanguages,
                 content_type: options?.contentType,
                 multiline: options?.multiline,
                 adapt_to: options?.adaptTo,

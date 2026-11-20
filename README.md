@@ -733,6 +733,7 @@ const TranslateOptions = {
     contentType: "text/plain",                            // Content type (text/plain, text/html, etc.)
     timeoutInMillis: 10000,                               // Request timeout in milliseconds
     sourceHint: "en",                                     // Hint for source language detection
+    strictLanguages: undefined,                          // If true, require support for exact source and target language variants (e.g. en-AU); otherwise, base language support (e.g. en) is sufficient.
     noTrace: false,                                       // Disable request tracing
     verbose: false,                                       // Enable verbose response
 };
