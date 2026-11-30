@@ -6,7 +6,14 @@ import type { BrowserS3Client } from "./net/s3/browser-client";
 import type { S3UploadFields } from "./net/s3/client";
 import type { LaraStream } from "./net/s3/laraStream";
 import type { NodeS3Client } from "./net/s3/node-client";
-import type { TranslationStyle } from "./translator";
+import type {
+    IntelligenceFailure,
+    NGGlossaryMatch,
+    NGMemoryMatch,
+    StyleguideResults,
+    TextBlock,
+    TranslationStyle
+} from "./translator";
 import toSnakeCase from "./utils/to-snake-case";
 
 type UploadUrlData = {
@@ -35,6 +42,8 @@ export type DocumentOptions = {
     glossaries?: string[];
     noTrace?: boolean;
     style?: TranslationStyle;
+    styleguideId?: string;
+    styleguideExplanationLanguage?: string;
 };
 
 export type DocumentDownloadOptions = {
@@ -64,6 +73,27 @@ export interface Document {
 }
 
 export type DocumentTranslateOptions = DocumentUploadOptions & DocumentDownloadOptions;
+
+export type DocumentStyleguideReportOptions = {
+    verbose?: boolean;
+};
+
+export interface DocumentStyleguideSegment {
+    readonly contentType: string;
+    readonly sourceLanguage: string;
+    readonly translation: TextBlock[];
+    readonly adaptedTo?: string[];
+    readonly glossaries?: string[];
+    readonly adaptedToMatches?: NGMemoryMatch[][];
+    readonly glossariesMatches?: NGGlossaryMatch[][];
+    readonly styleguideResults?: StyleguideResults<TextBlock[]>;
+    readonly warnings?: { prosa?: IntelligenceFailure };
+}
+
+function defaultTranslatable(block: { translatable?: boolean }): void {
+    // Default an omitted translatable flag to true in report blocks to match the other SDKs.
+    block.translatable ??= true;
+}
 
 export class Documents {
     private readonly client: LaraClient;
@@ -96,6 +126,8 @@ export class Documents {
                 adapt_to: options?.adaptTo,
                 glossaries: options?.glossaries,
                 style: options?.style,
+                styleguide_id: options?.styleguideId,
+                styleguide_explanation_language: options?.styleguideExplanationLanguage,
                 password: options?.password,
                 extraction_params: options?.extractionParams ? toSnakeCase(options.extractionParams) : undefined
             },
@@ -106,6 +138,21 @@ export class Documents {
 
     public async status(id: string): Promise<Document> {
         return await this.client.get<Document>(`/v2/documents/${id}`);
+    }
+
+    public async getStyleguideReport(
+        id: string,
+        options?: DocumentStyleguideReportOptions
+    ): Promise<Record<number, DocumentStyleguideSegment>> {
+        const report = await this.client.get<Record<number, DocumentStyleguideSegment>>(
+            `/v2/documents/${id}/styleguide-report`,
+            { verbose: options?.verbose }
+        );
+        for (const segment of Object.values(report)) {
+            segment.translation.forEach(defaultTranslatable);
+            segment.styleguideResults?.originalTranslation.forEach(defaultTranslatable);
+        }
+        return report;
     }
 
     public async download(id: string, options?: DocumentDownloadOptions): Promise<Blob | Buffer> {
@@ -136,6 +183,8 @@ export class Documents {
             glossaries: options?.glossaries,
             noTrace: options?.noTrace,
             style: options?.style,
+            styleguideId: options?.styleguideId,
+            styleguideExplanationLanguage: options?.styleguideExplanationLanguage,
             password: options?.password,
             extractionParams: options?.extractionParams,
             contentLength: options?.contentLength
@@ -175,6 +224,8 @@ export class Documents {
             glossaries: options?.glossaries,
             noTrace: options?.noTrace,
             style: options?.style,
+            styleguideId: options?.styleguideId,
+            styleguideExplanationLanguage: options?.styleguideExplanationLanguage,
             password: options?.password,
             extractionParams: options?.extractionParams,
             contentLength: options?.contentLength

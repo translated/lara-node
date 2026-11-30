@@ -88,6 +88,7 @@ node text_translation.js
   - Basic document translation
   - Advanced options with memories and glossaries
   - Step-by-step translation with status monitoring
+  - Document translation with a styleguide and per-segment change reports
 
 ```bash
 cd examples
@@ -357,6 +358,41 @@ const status = await lara.documents.status(document.id);
 #### Download translated document
 ```javascript
 const translatedContent = await lara.documents.download(document.id);
+```
+
+#### Document translation with a styleguide
+
+Pass a styleguide ID to `documents.upload()`, `documents.translate()`, or `documents.translateStream()`.
+Set `styleguideExplanationLanguage` to choose the language of the change explanations.
+
+```javascript
+const document = await lara.documents.upload(fs.createReadStream("document.txt"), "document.txt", "en", "it", {
+    styleguideId: process.env.LARA_STYLEGUIDE_ID, // Set to your styleguide ID
+    styleguideExplanationLanguage: "en"
+});
+```
+
+Once the document reaches `translated`, retrieve its report by segment index. Set `verbose: true` to include available
+memory and glossary matches, grouped by translation block.
+
+```javascript
+const report = await lara.documents.getStyleguideReport(document.id, { verbose: true });
+for (const [index, segment] of Object.entries(report)) {
+    const results = segment.styleguideResults;
+    if (!results) {
+        console.log(index, segment.warnings?.prosa?.error.message ?? "Styleguide was not applied");
+        continue;
+    }
+    for (const [i, block] of segment.translation.entries()) {
+        console.log(index, results.originalTranslation[i].text, "->", block.text);
+        for (const match of segment.adaptedToMatches?.[i] ?? []) {
+            console.log("Memory match", match.translation, match.score);
+        }
+    }
+    for (const change of results.changes) {
+        console.log(change.originalTranslation, "->", change.refinedTranslation, change.explanation);
+    }
+}
 ```
 
 ### 🖼️ Image Translation

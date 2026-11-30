@@ -1,4 +1,4 @@
-const { Credentials, Translator } = require("lara-sdk");
+const { Credentials, DocumentStatus, Translator } = require("@translated/lara");
 const fs = require("fs");
 const path = require("path");
 
@@ -9,6 +9,7 @@ const path = require("path");
  * - Basic document translation
  * - Advanced options with memories and glossaries
  * - Step-by-step document translation with status monitoring
+ * - Document translation with a styleguide and its report (set LARA_STYLEGUIDE_ID)
  */
 
 async function main() {
@@ -113,6 +114,41 @@ async function main() {
     } catch (error) {
         console.log(`Error in step-by-step process: ${error.message}`);
     }
+
+    // Example 4: Use your styleguide and inspect the changes after translation.
+    const styleguideId = process.env.LARA_STYLEGUIDE_ID;
+    if (!styleguideId) {
+        console.log("Set LARA_STYLEGUIDE_ID to run the styleguide example.");
+        return;
+    }
+    let document = await lara.documents.upload(
+        fs.createReadStream(sampleFilePath), path.basename(sampleFilePath), sourceLang, targetLang,
+        { styleguideId, styleguideExplanationLanguage: "en" }
+    );
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (document.status !== DocumentStatus.TRANSLATED) {
+        if (document.status === DocumentStatus.ERROR || document.status === DocumentStatus.PAUSED) {
+            throw new Error(document.errorReason || `Document ${document.id} is ${document.status}`);
+        }
+        if (Date.now() >= deadline) throw new Error(`Timed out waiting for document ${document.id}`);
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        document = await lara.documents.status(document.id);
+    }
+
+    const report = await lara.documents.getStyleguideReport(document.id);
+    for (const [index, segment] of Object.entries(report)) {
+        const results = segment.styleguideResults;
+        if (!results) {
+            console.log(index, segment.warnings?.prosa?.error.message ?? "Styleguide was not applied");
+            continue;
+        }
+        for (const [i, block] of segment.translation.entries()) {
+            console.log(index, results.originalTranslation[i].text, "->", block.text);
+        }
+        for (const change of results.changes) {
+            console.log(change.originalTranslation, "->", change.refinedTranslation, change.explanation);
+        }
+    }
 }
 
-main().catch(console.error); 
+main().catch(console.error);

@@ -15,6 +15,8 @@ export {
     Document,
     DocumentDownloadOptions,
     DocumentStatus,
+    DocumentStyleguideReportOptions,
+    DocumentStyleguideSegment,
     Documents,
     DocumentTranslateOptions,
     DocumentUploadOptions
