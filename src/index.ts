@@ -65,6 +65,14 @@ export {
 } from "./styleguides";
 export {
     DetectResult,
+    EvaluateBatchResponse,
+    EvaluateOptions,
+    EvaluateResponse,
+    EvaluateResult,
+    EvaluateSingleResponse,
+    EvaluateSource,
+    EvaluateSummary,
+    EvaluateVerdict,
     ImageContext,
     IntelligenceFailure,
     NGGlossaryMatch,

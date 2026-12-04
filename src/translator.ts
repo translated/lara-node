@@ -163,6 +163,67 @@ export interface DetectResult {
     }[];
 }
 
+export interface EvaluateSource {
+    source: string;
+    sourceLanguage: string;
+    targetLanguage: string;
+    /** One to four translations keyed by the caller's exact model names. */
+    models: Record<string, { translation: string }>;
+    /** Omit to select all accessible memories, or pass [] to disable memory matches. */
+    adaptTo?: string[];
+    glossaries?: string[];
+    styleguideId?: string;
+    /** Localization context, explicit requirements, or customer hints for this source. */
+    contextDescription?: string[];
+}
+
+export interface EvaluateOptions {
+    /** Reasoning effort for the entire request. The API defaults to high. */
+    reasoningEffort?: ReasoningEffort;
+}
+
+export type EvaluateVerdict = "PASS" | "FAIL" | "UNKNOWN";
+
+type EvaluateAssessment =
+    | { status: "fail" }
+    | {
+          status: "completed";
+          models: Record<string, { translation: string; verdict: EvaluateVerdict }>;
+          explanation: string;
+      };
+
+export type EvaluateResult = Pick<EvaluateSource, "source" | "sourceLanguage" | "targetLanguage"> & {
+    id: string;
+} & EvaluateAssessment;
+
+export interface EvaluateSummary {
+    totalSources: number;
+    completedSources: number;
+    /** Verdict rates range from 0 to 1 and are null when no sources complete. */
+    models: Record<string, { passRate: number | null; failRate: number | null; unknownRate: number | null }>;
+}
+
+export interface EvaluateSingleResponse {
+    results: EvaluateResult[];
+    summary?: never;
+}
+
+export interface EvaluateBatchResponse {
+    results: EvaluateResult[];
+    summary: EvaluateSummary;
+}
+
+export type EvaluateResponse = EvaluateSingleResponse | EvaluateBatchResponse;
+
+interface EvaluateWireResponse {
+    results: ({ id: string; source: string; source_language: string; target_language: string } & EvaluateAssessment)[];
+    summary?: {
+        total_sources: number;
+        completed_sources: number;
+        models: Record<string, { pass_rate: number | null; fail_rate: number | null; unknown_rate: number | null }>;
+    };
+}
+
 export class Translator {
     protected readonly client: LaraClient;
     public readonly memories: Memories;
@@ -194,6 +255,65 @@ export class Translator {
 
     async getLanguages(): Promise<string[]> {
         return await this.client.get<string[]>("/v2/languages");
+    }
+
+    /** Evaluate named translations. An array of sources also returns a benchmark summary. */
+    evaluate(source: EvaluateSource, options?: EvaluateOptions): Promise<EvaluateSingleResponse>;
+    evaluate(sources: EvaluateSource[], options?: EvaluateOptions): Promise<EvaluateBatchResponse>;
+    evaluate(input: EvaluateSource | EvaluateSource[], options?: EvaluateOptions): Promise<EvaluateResponse>;
+    async evaluate(input: EvaluateSource | EvaluateSource[], options?: EvaluateOptions): Promise<EvaluateResponse> {
+        function serializeSource({
+            sourceLanguage,
+            targetLanguage,
+            adaptTo,
+            styleguideId,
+            contextDescription,
+            source,
+            models,
+            glossaries
+        }: EvaluateSource) {
+            return {
+                source,
+                models: Object.fromEntries(
+                    Object.entries(models).map(([name, { translation }]) => [name, { translation }])
+                ),
+                glossaries: glossaries ?? undefined,
+                source_language: sourceLanguage,
+                target_language: targetLanguage,
+                adapt_to: adaptTo ?? undefined,
+                styleguide_id: styleguideId ?? undefined,
+                context_description: contextDescription ?? undefined
+            };
+        }
+
+        const body = Array.isArray(input) ? input.map(serializeSource) : serializeSource(input);
+        const response = await this.client.postRaw<EvaluateWireResponse>("/v2/evaluate", body, {
+            reasoning_effort: options?.reasoningEffort
+        });
+        const results = response.results.map(({ source_language, target_language, ...result }) => ({
+            ...result,
+            sourceLanguage: source_language,
+            targetLanguage: target_language
+        }));
+        const { summary } = response;
+        if (!summary) return { results };
+        return {
+            results,
+            summary: {
+                totalSources: summary.total_sources,
+                completedSources: summary.completed_sources,
+                models: Object.fromEntries(
+                    Object.entries(summary.models).map(([name, rates]) => [
+                        name,
+                        {
+                            passRate: rates.pass_rate,
+                            failRate: rates.fail_rate,
+                            unknownRate: rates.unknown_rate
+                        }
+                    ])
+                )
+            }
+        };
     }
 
     async translate<T extends string | string[] | TextBlock[]>(

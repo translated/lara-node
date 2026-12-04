@@ -81,7 +81,7 @@ export abstract class LaraClient {
             undefined,
             headers
         );
-        return toCollectionResult(response);
+        return toCollectionResult({ ...response, body: parseContent(response.body) });
     }
 
     delete<T>(
@@ -101,6 +101,16 @@ export abstract class LaraClient {
         streamResponse?: boolean
     ): Promise<T> {
         return this.request("POST", path, body, files, headers, undefined, streamResponse);
+    }
+
+    /** Return the decoded JSON with its original keys and string values. */
+    async postRaw<T>(
+        path: string,
+        body: Record<string, any> | Record<string, any>[],
+        queryParams?: Record<string, any>
+    ): Promise<T> {
+        const response = await this.requestWithMetadata<T>("POST", this.buildPathWithQuery(path, queryParams), body);
+        return response.body;
     }
 
     async *postAndGetStream<T>(
@@ -154,7 +164,7 @@ export abstract class LaraClient {
             retryCount,
             streamResponse
         );
-        return response.body;
+        return streamResponse ? response.body : parseContent(response.body);
     }
 
     private async requestWithMetadata<T>(
@@ -177,10 +187,7 @@ export abstract class LaraClient {
         const response = await this.send(method, normalizedPath, requestHeaders, requestBody, streamResponse);
 
         if (this.isSuccessResponse(response)) {
-            return {
-                ...response,
-                body: streamResponse ? (response.body as T) : (parseContent(response.body) as T)
-            };
+            return response;
         }
 
         // Handle 401 - token expired, refresh and retry once
@@ -429,6 +436,7 @@ export abstract class LaraClient {
 
     private filterNullish(obj?: Record<string, any>): Record<string, any> | undefined {
         if (!obj) return undefined;
+        if (Array.isArray(obj)) return obj;
 
         const filtered = Object.fromEntries(Object.entries(obj).filter(([_, v]) => v !== undefined && v !== null));
 
