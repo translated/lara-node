@@ -163,19 +163,27 @@ export interface DetectResult {
     }[];
 }
 
-export interface EvaluateSource {
+/** One to four translations keyed by the caller's exact model names. */
+type EvaluateTranslations = Record<string, { translation: string }>;
+
+export type EvaluateSource = {
     source: string;
     sourceLanguage: string;
     targetLanguage: string;
-    /** One to four translations keyed by the caller's exact model names. */
-    models: Record<string, { translation: string }>;
     /** Omit to select all accessible memories, or pass [] to disable memory matches. */
     adaptTo?: string[];
     glossaries?: string[];
     styleguideId?: string;
     /** Localization context, explicit requirements, or customer hints for this source. */
     contextDescription?: string[];
-}
+} & (
+    | { translations: EvaluateTranslations; models?: never }
+    | {
+          /** @deprecated Use `translations` instead. */
+          models: EvaluateTranslations;
+          translations?: never;
+      }
+);
 
 export interface EvaluateOptions {
     /** Reasoning effort for the entire request. The API defaults to high. */
@@ -188,7 +196,7 @@ type EvaluateAssessment =
     | { status: "fail" }
     | {
           status: "completed";
-          models: Record<string, { translation: string; verdict: EvaluateVerdict }>;
+          translations: Record<string, { translation: string; verdict: EvaluateVerdict }>;
           explanation: string;
       };
 
@@ -200,7 +208,7 @@ export interface EvaluateSummary {
     totalSources: number;
     completedSources: number;
     /** Verdict rates range from 0 to 1 and are null when no sources complete. */
-    models: Record<string, { passRate: number | null; failRate: number | null; unknownRate: number | null }>;
+    translations: Record<string, { passRate: number | null; failRate: number | null; unknownRate: number | null }>;
 }
 
 export interface EvaluateSingleResponse {
@@ -220,7 +228,10 @@ interface EvaluateWireResponse {
     summary?: {
         total_sources: number;
         completed_sources: number;
-        models: Record<string, { pass_rate: number | null; fail_rate: number | null; unknown_rate: number | null }>;
+        translations: Record<
+            string,
+            { pass_rate: number | null; fail_rate: number | null; unknown_rate: number | null }
+        >;
     };
 }
 
@@ -269,13 +280,18 @@ export class Translator {
             styleguideId,
             contextDescription,
             source,
+            translations,
             models,
             glossaries
         }: EvaluateSource) {
+            const candidates = translations ?? models;
+            if (!candidates || (translations !== undefined && models !== undefined)) {
+                throw new TypeError("Provide exactly one of translations or models per source.");
+            }
             return {
                 source,
-                models: Object.fromEntries(
-                    Object.entries(models).map(([name, { translation }]) => [name, { translation }])
+                translations: Object.fromEntries(
+                    Object.entries(candidates).map(([name, { translation }]) => [name, { translation }])
                 ),
                 glossaries: glossaries ?? undefined,
                 source_language: sourceLanguage,
@@ -290,11 +306,16 @@ export class Translator {
         const response = await this.client.postRaw<EvaluateWireResponse>("/v2/evaluate", body, {
             reasoning_effort: options?.reasoningEffort
         });
-        const results = response.results.map(({ source_language, target_language, ...result }) => ({
-            ...result,
-            sourceLanguage: source_language,
-            targetLanguage: target_language
-        }));
+        const results = response.results.map(({ id, source, source_language, target_language, ...assessment }) => {
+            const metadata = { id, source, sourceLanguage: source_language, targetLanguage: target_language };
+            if (assessment.status === "fail") return { ...metadata, status: assessment.status };
+            return {
+                ...metadata,
+                status: assessment.status,
+                translations: assessment.translations,
+                explanation: assessment.explanation
+            };
+        });
         const { summary } = response;
         if (!summary) return { results };
         return {
@@ -302,8 +323,8 @@ export class Translator {
             summary: {
                 totalSources: summary.total_sources,
                 completedSources: summary.completed_sources,
-                models: Object.fromEntries(
-                    Object.entries(summary.models).map(([name, rates]) => [
+                translations: Object.fromEntries(
+                    Object.entries(summary.translations).map(([name, rates]) => [
                         name,
                         {
                             passRate: rates.pass_rate,
