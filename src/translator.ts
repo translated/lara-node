@@ -205,10 +205,23 @@ export type EvaluateResult = Pick<EvaluateSource, "source" | "sourceLanguage" | 
 } & EvaluateAssessment;
 
 export interface EvaluateSummary {
+    /** Winning candidate name, or null when a multi-candidate batch has no winner. */
+    winner?: string | null;
+    /** Z-score for the lead over the runner-up. */
+    winnerConfidence?: number | null;
     totalSources: number;
     completedSources: number;
     /** Verdict rates range from 0 to 1 and are null when no sources complete. */
-    translations: Record<string, { passRate: number | null; failRate: number | null; unknownRate: number | null }>;
+    translations: Record<
+        string,
+        {
+            passRate: number | null;
+            failRate: number | null;
+            unknownRate: number | null;
+            marginOfError: number | null;
+            confidenceInterval: { lower: number; upper: number } | null;
+        }
+    >;
 }
 
 export interface EvaluateSingleResponse {
@@ -226,11 +239,19 @@ export type EvaluateResponse = EvaluateSingleResponse | EvaluateBatchResponse;
 interface EvaluateWireResponse {
     results: ({ id: string; source: string; source_language: string; target_language: string } & EvaluateAssessment)[];
     summary?: {
+        winner?: string | null;
+        winner_confidence?: number | null;
         total_sources: number;
         completed_sources: number;
         translations: Record<
             string,
-            { pass_rate: number | null; fail_rate: number | null; unknown_rate: number | null }
+            {
+                pass_rate: number | null;
+                fail_rate: number | null;
+                unknown_rate: number | null;
+                margin_of_error?: number | null;
+                confidence_interval?: { lower: number; upper: number } | null;
+            }
         >;
     };
 }
@@ -321,6 +342,8 @@ export class Translator {
         return {
             results,
             summary: {
+                ...(summary.winner !== undefined && { winner: summary.winner }),
+                ...(summary.winner_confidence !== undefined && { winnerConfidence: summary.winner_confidence }),
                 totalSources: summary.total_sources,
                 completedSources: summary.completed_sources,
                 translations: Object.fromEntries(
@@ -329,7 +352,9 @@ export class Translator {
                         {
                             passRate: rates.pass_rate,
                             failRate: rates.fail_rate,
-                            unknownRate: rates.unknown_rate
+                            unknownRate: rates.unknown_rate,
+                            marginOfError: rates.margin_of_error ?? null,
+                            confidenceInterval: rates.confidence_interval ?? null
                         }
                     ])
                 )
